@@ -288,7 +288,14 @@ CreateGameButton(
 )
 
 CreateGameButton(
-    "Break To Steal A Chicken   🟢", 
+    "Melt And Steal An Egg  🟢", 
+    "System: Mobile", 
+    10771644815,
+    'loadstring(game:HttpGet("https://raw.githubusercontent.com/fartez127-design/FARTEZHUB/refs/heads/main/FARTEZHUBXMelt%26StealanEgg"))()' 
+)
+
+CreateGameButton(
+    "Break To Steal A Chicken   🔴", 
     "System: Mobile", 
     10771735082,
     'loadstring(game:HttpGet("https://raw.githubusercontent.com/fartez127-design/FARTEZHUB/refs/heads/main/FARTEZXBreakToStealAChicken"))()' 
@@ -302,7 +309,7 @@ CreateGameButton(
 )
 
 CreateGameButton(
-    "Steal A Pet And Ride It!     🟢🟠", 
+    "Steal A Pet And Ride It!     🔴", 
     "System: Mobile", 
     10769315427, 
     'loadstring(game:HttpGet("https://raw.githubusercontent.com/fartez127-design/FARTEZHUB/refs/heads/main/FARTEZHUBXStealAPetAndRideIt!"))()'
