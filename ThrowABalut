@@ -1,0 +1,1878 @@
+-- ============================================================================
+-- [Part 1: Core Roblox Services]
+-- ============================================================================
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if PlayerGui:FindFirstChild("FARTEZ_HUB_UI") then
+	PlayerGui.FARTEZ_HUB_UI:Destroy()
+end
+
+-- ============================================================================
+-- [Part 2: Hub Settings]
+-- ============================================================================
+local HubSettings = {
+	HubName = "FARTEZ UI",
+	Version = "v1.4.2",
+	LogoAssetId = "rbxthumb://type=Asset&id=117149073945265&w=150&h=150",
+	DefaultScale = 0.78,
+	DefaultTextSize = 13,
+	KeyTimeText = "lifetime",
+	AnnouncementDate = "2026-11-24",
+	AnnouncementLogs = {
+		"+ Clean Raw UI Framework Ready",
+		"+ Green Theme Borders & White Text with Black Outline",
+		"+ Independent UI Scale & Text Size Scaling",
+		"+ Config Save / Load / Autoload Supported"
+	}
+}
+
+-- ============================================================================
+-- [Part 3: Config & State Storage]
+-- ============================================================================
+local HubState = {
+	Toggles = {},
+	Sliders = {},
+	Dropdowns = {},
+	ToggleSetters = {},
+	SliderSetters = {},
+	DropdownSetters = {},
+	CurrentConfig = "none",
+	AutoloadConfig = "none",
+	AutoloadMode = "Always"
+}
+
+local ConfigFolder = "FARTEZ_HUB_Configs"
+local AutoloadFile = ConfigFolder .. "/_autoload.json"
+
+local function HasFileSystem()
+	return (writefile and readfile and isfile and makefolder and isfolder and listfiles and delfile) ~= nil
+end
+
+if HasFileSystem() and not isfolder(ConfigFolder) then
+	pcall(function() makefolder(ConfigFolder) end)
+end
+
+-- ============================================================================
+-- [Part 4: Green Theme + White Text with Black Outline]
+-- ============================================================================
+local Theme = {
+	BgDark = Color3.fromRGB(14, 15, 16),
+	Sidebar = Color3.fromRGB(18, 20, 21),
+	CardBg = Color3.fromRGB(22, 25, 24),
+	ElementBg = Color3.fromRGB(30, 35, 33),
+	Green = Color3.fromRGB(34, 197, 94),
+	GreenDark = Color3.fromRGB(20, 55, 35),
+	Red = Color3.fromRGB(239, 68, 68),
+	Text = Color3.fromRGB(255, 255, 255),
+	SubText = Color3.fromRGB(255, 255, 255),
+	Border = Color3.fromRGB(34, 197, 94)
+}
+
+local ManagedFeatureLabels = {}
+
+local targetUIScale = HubSettings.DefaultScale
+local targetFeatureTextSize = HubSettings.DefaultTextSize
+local currentFeatureTextSize = HubSettings.DefaultTextSize
+
+local function RegisterFeatureText(labelObj)
+	table.insert(ManagedFeatureLabels, labelObj)
+end
+
+local function SetTargetFeatureTextSize(sizeVal)
+	targetFeatureTextSize = math.clamp(math.floor((tonumber(sizeVal) or HubSettings.DefaultTextSize) + 0.5), 1, 100)
+end
+
+local function AddGreenBorder(parentObj, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "GreenBorderStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Theme.Border
+	stroke.Thickness = thickness or 1
+	stroke.Parent = parentObj
+	return stroke
+end
+
+local function StyleWhiteTextBlackOutline(obj)
+	if not (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) then return end
+	obj.TextColor3 = Color3.fromRGB(255, 255, 255)
+	if obj:IsA("TextBox") then
+		obj.PlaceholderColor3 = Color3.fromRGB(215, 215, 215)
+	end
+	if not obj:FindFirstChild("TextBlackOutline") then
+		local outline = Instance.new("UIStroke")
+		outline.Name = "TextBlackOutline"
+		outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		outline.Color = Color3.fromRGB(0, 0, 0)
+		outline.Thickness = 1
+		outline.Transparency = 0.2
+		outline.Parent = obj
+	end
+end
+
+-- ============================================================================
+-- [Part 5: Main UI Window + Float Button + Sidebar + Header]
+-- ============================================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FARTEZ_HUB_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = PlayerGui
+
+ScreenGui.DescendantAdded:Connect(function(desc)
+	StyleWhiteTextBlackOutline(desc)
+end)
+
+local toggleBtn = Instance.new("ImageButton")
+toggleBtn.Name = "ToggleHubBtn"
+toggleBtn.Parent = ScreenGui
+toggleBtn.Image = HubSettings.LogoAssetId
+toggleBtn.Size = UDim2.new(0, 50, 0, 50)
+toggleBtn.Position = UDim2.new(0, 15, 0, 150)
+toggleBtn.BackgroundColor3 = Theme.Sidebar
+toggleBtn.BorderSizePixel = 0
+toggleBtn.AutoButtonColor = false
+toggleBtn.ZIndex = 10
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 12)
+AddGreenBorder(toggleBtn, 1.5)
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 740, 0, 480)
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+MainFrame.BackgroundColor3 = Theme.BgDark
+MainFrame.BorderSizePixel = 0
+MainFrame.ZIndex = 5
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+AddGreenBorder(MainFrame, 1.5)
+
+local UIScale = Instance.new("UIScale")
+UIScale.Scale = HubSettings.DefaultScale
+UIScale.Parent = MainFrame
+
+do
+	local isDragging = false
+	local hasDragged = false
+	local dragStart, startPos
+
+	toggleBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isDragging = true
+			hasDragged = false
+			dragStart = input.Position
+			startPos = toggleBtn.Position
+			TweenService:Create(toggleBtn, TweenInfo.new(0.15), {Size = UDim2.new(0, 46, 0, 46)}):Play()
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			if HubState.Toggles["LockToggleBtn"] then return end
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 5 then
+				hasDragged = true
+				toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+			end
+		end
+	end)
+
+	toggleBtn.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isDragging = false
+			TweenService:Create(toggleBtn, TweenInfo.new(0.15), {Size = UDim2.new(0, 50, 0, 50)}):Play()
+			if not hasDragged then
+				MainFrame.Visible = not MainFrame.Visible
+			end
+		end
+	end)
+end
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Name = "Sidebar"
+Sidebar.Size = UDim2.new(0, 200, 1, 0)
+Sidebar.BackgroundColor3 = Theme.Sidebar
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = MainFrame
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 12)
+
+local SidebarCover = Instance.new("Frame")
+SidebarCover.Size = UDim2.new(0, 12, 1, 0)
+SidebarCover.Position = UDim2.new(1, -12, 0, 0)
+SidebarCover.BackgroundColor3 = Theme.Sidebar
+SidebarCover.BorderSizePixel = 0
+SidebarCover.Parent = Sidebar
+
+local DividerV = Instance.new("Frame")
+DividerV.Size = UDim2.new(0, 1, 1, 0)
+DividerV.Position = UDim2.new(1, 0, 0, 0)
+DividerV.BackgroundColor3 = Theme.Border
+DividerV.BorderSizePixel = 0
+DividerV.Parent = Sidebar
+
+local TopBar = Instance.new("Frame")
+TopBar.Name = "TopBar"
+TopBar.Size = UDim2.new(1, 0, 0, 60)
+TopBar.BackgroundTransparency = 1
+TopBar.Parent = Sidebar
+
+local Logo = Instance.new("ImageLabel")
+Logo.Name = "Logo"
+Logo.Parent = TopBar
+Logo.Image = HubSettings.LogoAssetId
+Logo.Size = UDim2.new(0, 36, 0, 36)
+Logo.Position = UDim2.new(0, 14, 0.5, -18)
+Logo.BackgroundColor3 = Theme.CardBg
+Logo.BorderSizePixel = 0
+Instance.new("UICorner", Logo).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(Logo, 1)
+
+local HubTitle = Instance.new("TextLabel")
+HubTitle.Size = UDim2.new(1, -60, 0, 20)
+HubTitle.Position = UDim2.new(0, 58, 0, 12)
+HubTitle.BackgroundTransparency = 1
+HubTitle.Text = HubSettings.HubName
+HubTitle.Font = Enum.Font.GothamBold
+HubTitle.TextSize = 15
+HubTitle.TextXAlignment = Enum.TextXAlignment.Left
+HubTitle.Parent = TopBar
+
+local HubVersion = Instance.new("TextLabel")
+HubVersion.Size = UDim2.new(1, -60, 0, 16)
+HubVersion.Position = UDim2.new(0, 58, 0, 32)
+HubVersion.BackgroundTransparency = 1
+HubVersion.Text = HubSettings.Version
+HubVersion.Font = Enum.Font.GothamMedium
+HubVersion.TextSize = 12
+HubVersion.TextXAlignment = Enum.TextXAlignment.Left
+HubVersion.Parent = TopBar
+
+do
+	local dragging, dragStart, startPos
+	TopBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if HubState.Toggles["LockUI"] then return end
+			dragging = true
+			dragStart = input.Position
+			startPos = MainFrame.Position
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			if HubState.Toggles["LockUI"] then
+				dragging = false
+				return
+			end
+			local delta = input.Position - dragStart
+			MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+local function CensorName(name)
+	if #name <= 1 then return name .. "****" end
+	return string.sub(name, 1, 1) .. string.rep("*", math.max(7, #name - 1))
+end
+
+local ProfileFrame = Instance.new("Frame")
+ProfileFrame.Size = UDim2.new(1, 0, 0, 60)
+ProfileFrame.Position = UDim2.new(0, 0, 1, -60)
+ProfileFrame.BackgroundTransparency = 1
+ProfileFrame.Parent = Sidebar
+
+local DividerP = Instance.new("Frame")
+DividerP.Size = UDim2.new(1, -24, 0, 1)
+DividerP.Position = UDim2.new(0, 12, 0, 0)
+DividerP.BackgroundColor3 = Theme.Border
+DividerP.BorderSizePixel = 0
+DividerP.Parent = ProfileFrame
+
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.new(0, 34, 0, 34)
+AvatarImg.Position = UDim2.new(0, 14, 0.5, -17)
+AvatarImg.BackgroundColor3 = Theme.CardBg
+AvatarImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=150&h=150"
+AvatarImg.Parent = ProfileFrame
+Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(1, 0)
+AddGreenBorder(AvatarImg, 1)
+
+local PlayerNameLbl = Instance.new("TextLabel")
+PlayerNameLbl.Size = UDim2.new(1, -60, 0, 18)
+PlayerNameLbl.Position = UDim2.new(0, 56, 0, 13)
+PlayerNameLbl.BackgroundTransparency = 1
+PlayerNameLbl.Text = CensorName(LocalPlayer.Name)
+PlayerNameLbl.Font = Enum.Font.GothamBold
+PlayerNameLbl.TextSize = 13
+PlayerNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+PlayerNameLbl.Parent = ProfileFrame
+
+local StatusLbl = Instance.new("TextLabel")
+StatusLbl.Size = UDim2.new(1, -60, 0, 16)
+StatusLbl.Position = UDim2.new(0, 56, 0, 31)
+StatusLbl.BackgroundTransparency = 1
+StatusLbl.Text = "Expires: " .. HubSettings.KeyTimeText
+StatusLbl.Font = Enum.Font.GothamMedium
+StatusLbl.TextSize = 11
+StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+StatusLbl.Parent = ProfileFrame
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -200, 1, 0)
+ContentArea.Position = UDim2.new(0, 200, 0, 0)
+ContentArea.BackgroundTransparency = 1
+ContentArea.Parent = MainFrame
+
+local HeaderBar = Instance.new("Frame")
+HeaderBar.Size = UDim2.new(1, 0, 0, 55)
+HeaderBar.BackgroundTransparency = 1
+HeaderBar.Parent = ContentArea
+
+local PageTitle = Instance.new("TextLabel")
+PageTitle.Size = UDim2.new(0, 200, 1, 0)
+PageTitle.Position = UDim2.new(0, 20, 0, 0)
+PageTitle.BackgroundTransparency = 1
+PageTitle.Text = "Home"
+PageTitle.Font = Enum.Font.GothamBold
+PageTitle.TextSize = 17
+PageTitle.TextXAlignment = Enum.TextXAlignment.Left
+PageTitle.Parent = HeaderBar
+
+local ConfirmBackdrop = Instance.new("Frame")
+ConfirmBackdrop.Name = "ConfirmBackdrop"
+ConfirmBackdrop.Size = UDim2.new(1, 0, 1, 0)
+ConfirmBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+ConfirmBackdrop.BackgroundTransparency = 0.45
+ConfirmBackdrop.ZIndex = 50
+ConfirmBackdrop.Visible = false
+ConfirmBackdrop.Parent = MainFrame
+Instance.new("UICorner", ConfirmBackdrop).CornerRadius = UDim.new(0, 12)
+
+local ConfirmDialog = Instance.new("Frame")
+ConfirmDialog.Size = UDim2.new(0, 320, 0, 150)
+ConfirmDialog.AnchorPoint = Vector2.new(0.5, 0.5)
+ConfirmDialog.Position = UDim2.new(0.5, 0, 0.5, 0)
+ConfirmDialog.BackgroundColor3 = Theme.Sidebar
+ConfirmDialog.BorderSizePixel = 0
+ConfirmDialog.ZIndex = 51
+ConfirmDialog.Parent = ConfirmBackdrop
+Instance.new("UICorner", ConfirmDialog).CornerRadius = UDim.new(0, 12)
+AddGreenBorder(ConfirmDialog, 1.5)
+
+local DialogTitle = Instance.new("TextLabel")
+DialogTitle.Size = UDim2.new(1, -32, 0, 24)
+DialogTitle.Position = UDim2.new(0, 16, 0, 16)
+DialogTitle.BackgroundTransparency = 1
+DialogTitle.Text = "Close " .. HubSettings.HubName .. "?"
+DialogTitle.Font = Enum.Font.GothamBold
+DialogTitle.TextSize = 16
+DialogTitle.TextXAlignment = Enum.TextXAlignment.Left
+DialogTitle.ZIndex = 52
+DialogTitle.Parent = ConfirmDialog
+
+local DialogDesc = Instance.new("TextLabel")
+DialogDesc.Size = UDim2.new(1, -32, 0, 38)
+DialogDesc.Position = UDim2.new(0, 16, 0, 44)
+DialogDesc.BackgroundTransparency = 1
+DialogDesc.Text = "Are you sure you want to close the UI?"
+DialogDesc.Font = Enum.Font.Gotham
+DialogDesc.TextSize = 12
+DialogDesc.TextWrapped = true
+DialogDesc.TextXAlignment = Enum.TextXAlignment.Left
+DialogDesc.TextYAlignment = Enum.TextYAlignment.Top
+DialogDesc.ZIndex = 52
+DialogDesc.Parent = ConfirmDialog
+
+local CancelCloseBtn = Instance.new("TextButton")
+CancelCloseBtn.Size = UDim2.new(0.45, 0, 0, 34)
+CancelCloseBtn.Position = UDim2.new(0.05, 0, 1, -48)
+CancelCloseBtn.BackgroundColor3 = Theme.ElementBg
+CancelCloseBtn.Text = "Cancel"
+CancelCloseBtn.Font = Enum.Font.GothamBold
+CancelCloseBtn.TextSize = 13
+CancelCloseBtn.ZIndex = 52
+CancelCloseBtn.Parent = ConfirmDialog
+Instance.new("UICorner", CancelCloseBtn).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(CancelCloseBtn, 1)
+
+local ConfirmCloseBtn = Instance.new("TextButton")
+ConfirmCloseBtn.Size = UDim2.new(0.45, 0, 0, 34)
+ConfirmCloseBtn.Position = UDim2.new(0.5, 0, 1, -48)
+ConfirmCloseBtn.BackgroundColor3 = Theme.Red
+ConfirmCloseBtn.Text = "Yes, Close"
+ConfirmCloseBtn.Font = Enum.Font.GothamBold
+ConfirmCloseBtn.TextSize = 13
+ConfirmCloseBtn.ZIndex = 52
+ConfirmCloseBtn.Parent = ConfirmDialog
+Instance.new("UICorner", ConfirmCloseBtn).CornerRadius = UDim.new(0, 8)
+
+CancelCloseBtn.MouseButton1Click:Connect(function()
+	ConfirmBackdrop.Visible = false
+end)
+
+ConfirmCloseBtn.MouseButton1Click:Connect(function()
+	ScreenGui:Destroy()
+end)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Name = "MinimizeBtn"
+MinBtn.Size = UDim2.new(0, 32, 0, 32)
+MinBtn.Position = UDim2.new(1, -86, 0.5, -16)
+MinBtn.BackgroundColor3 = Theme.CardBg
+MinBtn.Text = ""
+MinBtn.AutoButtonColor = false
+MinBtn.Parent = HeaderBar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(MinBtn, 1)
+
+local MinLine = Instance.new("Frame")
+MinLine.Size = UDim2.new(0, 12, 0, 2)
+MinLine.AnchorPoint = Vector2.new(0.5, 0.5)
+MinLine.Position = UDim2.new(0.5, 0, 0.5, 0)
+MinLine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+MinLine.BorderSizePixel = 0
+MinLine.Parent = MinBtn
+Instance.new("UICorner", MinLine).CornerRadius = UDim.new(1, 0)
+
+MinBtn.MouseEnter:Connect(function()
+	TweenService:Create(MinBtn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.ElementBg}):Play()
+	TweenService:Create(MinLine, TweenInfo.new(0.15), {BackgroundColor3 = Theme.Green}):Play()
+end)
+MinBtn.MouseLeave:Connect(function()
+	TweenService:Create(MinBtn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.CardBg}):Play()
+	TweenService:Create(MinLine, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(255, 255, 255)}):Play()
+end)
+MinBtn.MouseButton1Click:Connect(function()
+	MainFrame.Visible = false
+end)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseBtn"
+CloseBtn.Size = UDim2.new(0, 32, 0, 32)
+CloseBtn.Position = UDim2.new(1, -46, 0.5, -16)
+CloseBtn.BackgroundColor3 = Theme.CardBg
+CloseBtn.Text = "×"
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 20
+CloseBtn.AutoButtonColor = false
+CloseBtn.Parent = HeaderBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(CloseBtn, 1)
+
+CloseBtn.MouseEnter:Connect(function()
+	TweenService:Create(CloseBtn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.Red}):Play()
+end)
+CloseBtn.MouseLeave:Connect(function()
+	TweenService:Create(CloseBtn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.CardBg}):Play()
+end)
+CloseBtn.MouseButton1Click:Connect(function()
+	ConfirmBackdrop.Visible = true
+end)
+
+-- ============================================================================
+-- [Part 6: UI Builder Helper API]
+-- ============================================================================
+local TabButtonsContainer = Instance.new("Frame")
+TabButtonsContainer.Size = UDim2.new(1, 0, 1, -130)
+TabButtonsContainer.Position = UDim2.new(0, 0, 0, 68)
+TabButtonsContainer.BackgroundTransparency = 1
+TabButtonsContainer.Parent = Sidebar
+
+local TabListLayout = Instance.new("UIListLayout")
+TabListLayout.Padding = UDim.new(0, 6)
+TabListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+TabListLayout.Parent = TabButtonsContainer
+
+local Pages = {}
+local TabButtons = {}
+
+local function AddCategoryLabel(text)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -28, 0, 20)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = "   " .. text
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = TabButtonsContainer
+end
+
+local function CreateTab(tabName, iconText)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -16, 0, 34)
+	btn.BackgroundColor3 = Theme.CardBg
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.Parent = TabButtonsContainer
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local indicator = Instance.new("Frame")
+	indicator.Name = "Indicator"
+	indicator.Size = UDim2.new(0, 3, 0, 18)
+	indicator.Position = UDim2.new(0, 4, 0.5, -9)
+	indicator.BackgroundColor3 = Theme.Green
+	indicator.BorderSizePixel = 0
+	indicator.Visible = false
+	indicator.Parent = btn
+	Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.Size = UDim2.new(1, -25, 1, 0)
+	lbl.Position = UDim2.new(0, 18, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = iconText .. "   " .. tabName
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 13
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = btn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Name = tabName .. "_Page"
+	page.Size = UDim2.new(1, -30, 1, -65)
+	page.Position = UDim2.new(0, 15, 0, 55)
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = false
+	page.Parent = ContentArea
+
+	local LeftCol = Instance.new("Frame")
+	LeftCol.Name = "LeftCol"
+	LeftCol.Size = UDim2.new(0.49, 0, 0, 0)
+	LeftCol.AutomaticSize = Enum.AutomaticSize.Y
+	LeftCol.BackgroundTransparency = 1
+	LeftCol.Parent = page
+	local LLayout = Instance.new("UIListLayout", LeftCol)
+	LLayout.Padding = UDim.new(0, 12)
+
+	local RightCol = Instance.new("Frame")
+	RightCol.Name = "RightCol"
+	RightCol.Size = UDim2.new(0.49, 0, 0, 0)
+	RightCol.Position = UDim2.new(0.51, 0, 0, 0)
+	RightCol.AutomaticSize = Enum.AutomaticSize.Y
+	RightCol.BackgroundTransparency = 1
+	RightCol.Parent = page
+	local RLayout = Instance.new("UIListLayout", RightCol)
+	RLayout.Padding = UDim.new(0, 12)
+
+	Pages[tabName] = { Page = page, Left = LeftCol, Right = RightCol }
+	TabButtons[tabName] = { Btn = btn, Indicator = indicator, Label = lbl }
+
+	btn.MouseButton1Click:Connect(function()
+		for name, data in pairs(Pages) do
+			data.Page.Visible = (name == tabName)
+		end
+		for name, tData in pairs(TabButtons) do
+			local active = (name == tabName)
+			tData.Indicator.Visible = active
+			TweenService:Create(tData.Btn, TweenInfo.new(0.2), {BackgroundTransparency = active and 0.4 or 1}):Play()
+		end
+		PageTitle.Text = tabName
+	end)
+
+	return Pages[tabName]
+end
+
+local function CreateCard(parentCol, titleText, iconText, defaultExpanded)
+	local isExpanded = (defaultExpanded ~= false)
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 50)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BackgroundColor3 = Theme.CardBg
+	card.BorderSizePixel = 0
+	card.Parent = parentCol
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+	AddGreenBorder(card, 1)
+
+	local pad = Instance.new("UIPadding", card)
+	pad.PaddingTop = UDim.new(0, 12)
+	pad.PaddingBottom = UDim.new(0, 12)
+	pad.PaddingLeft = UDim.new(0, 14)
+	pad.PaddingRight = UDim.new(0, 14)
+
+	local mainList = Instance.new("UIListLayout", card)
+	mainList.Padding = UDim.new(0, 10)
+	mainList.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local headerBtn = Instance.new("TextButton")
+	headerBtn.Size = UDim2.new(1, 0, 0, 26)
+	headerBtn.BackgroundTransparency = 1
+	headerBtn.Text = ""
+	headerBtn.LayoutOrder = 1
+	headerBtn.Parent = card
+
+	local iconBg = Instance.new("Frame")
+	iconBg.Size = UDim2.new(0, 26, 0, 26)
+	iconBg.BackgroundColor3 = Theme.GreenDark
+	iconBg.Parent = headerBtn
+	Instance.new("UICorner", iconBg).CornerRadius = UDim.new(0, 6)
+	AddGreenBorder(iconBg, 1)
+
+	local iconLbl = Instance.new("TextLabel")
+	iconLbl.Size = UDim2.new(1, 0, 1, 0)
+	iconLbl.BackgroundTransparency = 1
+	iconLbl.Text = iconText
+	iconLbl.Font = Enum.Font.GothamBold
+	iconLbl.TextSize = 13
+	iconLbl.Parent = iconBg
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -65, 1, 0)
+	titleLbl.Position = UDim2.new(0, 36, 0, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = titleText
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 14
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.Parent = headerBtn
+
+	local arrowLbl = Instance.new("TextLabel")
+	arrowLbl.Size = UDim2.new(0, 24, 1, 0)
+	arrowLbl.Position = UDim2.new(1, -24, 0, 0)
+	arrowLbl.BackgroundTransparency = 1
+	arrowLbl.Text = isExpanded and "▼" or "▶"
+	arrowLbl.Font = Enum.Font.GothamBold
+	arrowLbl.TextSize = 12
+	arrowLbl.Parent = headerBtn
+
+	local contentContainer = Instance.new("Frame")
+	contentContainer.Name = "ContentContainer"
+	contentContainer.Size = UDim2.new(1, 0, 0, 0)
+	contentContainer.AutomaticSize = Enum.AutomaticSize.Y
+	contentContainer.BackgroundTransparency = 1
+	contentContainer.Visible = isExpanded
+	contentContainer.LayoutOrder = 2
+	contentContainer.Parent = card
+
+	local contentList = Instance.new("UIListLayout", contentContainer)
+	contentList.Padding = UDim.new(0, 10)
+	contentList.SortOrder = Enum.SortOrder.LayoutOrder
+
+	headerBtn.MouseButton1Click:Connect(function()
+		isExpanded = not isExpanded
+		contentContainer.Visible = isExpanded
+		arrowLbl.Text = isExpanded and "▼" or "▶"
+	end)
+
+	return contentContainer
+end
+
+local function AddToggle(container, flagKey, text, default, callback)
+	HubState.Toggles[flagKey] = default
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 26)
+	row.BackgroundTransparency = 1
+	row.Parent = container
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -50, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = HubSettings.DefaultTextSize
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Parent = row
+	RegisterFeatureText(lbl)
+
+	local switchBg = Instance.new("TextButton")
+	switchBg.Size = UDim2.new(0, 40, 0, 20)
+	switchBg.Position = UDim2.new(1, -40, 0.5, -10)
+	switchBg.BackgroundColor3 = default and Theme.Green or Theme.ElementBg
+	switchBg.Text = ""
+	switchBg.AutoButtonColor = false
+	switchBg.Parent = row
+	Instance.new("UICorner", switchBg).CornerRadius = UDim.new(1, 0)
+	AddGreenBorder(switchBg, 1)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 14, 0, 14)
+	knob.Position = default and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.Parent = switchBg
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local function SetState(newState, runCallback)
+		HubState.Toggles[flagKey] = newState
+		local tweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(switchBg, tweenInfo, {
+			BackgroundColor3 = newState and Theme.Green or Theme.ElementBg
+		}):Play()
+		TweenService:Create(knob, tweenInfo, {
+			Position = newState and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+		}):Play()
+		if runCallback and callback then callback(newState) end
+	end
+
+	HubState.ToggleSetters[flagKey] = function(val) SetState(val, true) end
+
+	switchBg.MouseButton1Click:Connect(function()
+		SetState(not HubState.Toggles[flagKey], true)
+	end)
+
+	if default and callback then
+		task.spawn(function() callback(true) end)
+	end
+end
+
+local function AddSmoothSlider(container, flagKey, text, minVal, maxVal, defaultVal, suffix, callback)
+	HubState.Sliders[flagKey] = defaultVal
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, 0, 0, 48)
+	box.BackgroundTransparency = 1
+	box.Parent = container
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -68, 0, 22)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = HubSettings.DefaultTextSize
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Parent = box
+	RegisterFeatureText(lbl)
+
+	local valInput = Instance.new("TextBox")
+	valInput.Size = UDim2.new(0, 56, 0, 22)
+	valInput.Position = UDim2.new(1, -56, 0, 0)
+	valInput.BackgroundColor3 = Theme.ElementBg
+	valInput.Text = tostring(defaultVal) .. (suffix or "")
+	valInput.Font = Enum.Font.GothamBold
+	valInput.TextSize = 12
+	valInput.ClearTextOnFocus = false
+	valInput.Parent = box
+	Instance.new("UICorner", valInput).CornerRadius = UDim.new(0, 6)
+	AddGreenBorder(valInput, 1)
+
+	local hitArea = Instance.new("TextButton")
+	hitArea.Size = UDim2.new(1, 0, 0, 22)
+	hitArea.Position = UDim2.new(0, 0, 0, 24)
+	hitArea.BackgroundTransparency = 1
+	hitArea.Text = ""
+	hitArea.AutoButtonColor = false
+	hitArea.Parent = box
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, 0, 0, 6)
+	track.Position = UDim2.new(0, 0, 0.5, -3)
+	track.BackgroundColor3 = Theme.ElementBg
+	track.BorderSizePixel = 0
+	track.Parent = hitArea
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local initPct = math.clamp((defaultVal - minVal) / (maxVal - minVal), 0, 1)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(initPct, 0, 1, 0)
+	fill.BackgroundColor3 = Theme.Green
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 15, 0, 15)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Position = UDim2.new(initPct, 0, 0.5, 0)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.Parent = track
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local sliding = false
+
+	local function SetValue(newVal, animate)
+		newVal = math.clamp(math.floor(newVal + 0.5), minVal, maxVal)
+		HubState.Sliders[flagKey] = newVal
+		local pct = (newVal - minVal) / (maxVal - minVal)
+		valInput.Text = tostring(newVal) .. (suffix or "")
+
+		if animate then
+			local tInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			TweenService:Create(fill, tInfo, {Size = UDim2.new(pct, 0, 1, 0)}):Play()
+			TweenService:Create(knob, tInfo, {Position = UDim2.new(pct, 0, 0.5, 0)}):Play()
+		else
+			fill.Size = UDim2.new(pct, 0, 1, 0)
+			knob.Position = UDim2.new(pct, 0, 0.5, 0)
+		end
+
+		if callback then callback(newVal) end
+	end
+
+	HubState.SliderSetters[flagKey] = function(val) SetValue(val, true) end
+
+	local function UpdateFromInput(x)
+		if track.AbsoluteSize.X <= 0 then return end
+		local rel = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+		SetValue(minVal + (maxVal - minVal) * rel, false)
+	end
+
+	hitArea.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			knob.Size = UDim2.new(0, 18, 0, 18)
+			UpdateFromInput(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if sliding and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			sliding = false
+			knob.Size = UDim2.new(0, 15, 0, 15)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			UpdateFromInput(input.Position.X)
+		end
+	end)
+
+	valInput.FocusLost:Connect(function()
+		local num = tonumber(valInput.Text:match("%d+"))
+		if num then
+			SetValue(num, true)
+		else
+			valInput.Text = tostring(HubState.Sliders[flagKey]) .. (suffix or "")
+		end
+	end)
+end
+
+local function AddButton(container, text, callback)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn.BackgroundColor3 = Theme.ElementBg
+	btn.Text = text
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 13
+	btn.TextTruncate = Enum.TextTruncate.AtEnd
+	btn.Parent = container
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	AddGreenBorder(btn, 1)
+
+	btn.MouseButton1Click:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.08), {BackgroundColor3 = Theme.GreenDark}):Play()
+		task.delay(0.1, function()
+			TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.ElementBg}):Play()
+		end)
+		if callback then callback() end
+	end)
+	return btn
+end
+
+local function AddOptionSelector(container, flagKey, labelTitle, optionsList, defaultOption, callback)
+	local currentIdx = 1
+	for i, opt in ipairs(optionsList) do
+		if opt == defaultOption then
+			currentIdx = i
+			break
+		end
+	end
+	local selectedVal = optionsList[currentIdx]
+	HubState.Dropdowns[flagKey] = selectedVal
+
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 0, 52)
+	holder.BackgroundTransparency = 1
+	holder.Parent = container
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, 0, 0, 18)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = labelTitle
+	titleLbl.Font = Enum.Font.Gotham
+	titleLbl.TextSize = HubSettings.DefaultTextSize
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLbl.Parent = holder
+	RegisterFeatureText(titleLbl)
+
+	local selBtn = Instance.new("TextButton")
+	selBtn.Size = UDim2.new(1, 0, 0, 30)
+	selBtn.Position = UDim2.new(0, 0, 0, 22)
+	selBtn.BackgroundColor3 = Theme.ElementBg
+	selBtn.Text = selectedVal .. "  [Click to Cycle]"
+	selBtn.Font = Enum.Font.GothamBold
+	selBtn.TextSize = 12
+	selBtn.Parent = holder
+	Instance.new("UICorner", selBtn).CornerRadius = UDim.new(0, 8)
+	AddGreenBorder(selBtn, 1)
+
+	local function SelectOption(optName, runCb)
+		for i, opt in ipairs(optionsList) do
+			if opt == optName then
+				currentIdx = i
+				break
+			end
+		end
+		selectedVal = optionsList[currentIdx]
+		HubState.Dropdowns[flagKey] = selectedVal
+		selBtn.Text = selectedVal .. "  [Click to Cycle]"
+		if runCb and callback then callback(selectedVal) end
+	end
+
+	HubState.DropdownSetters[flagKey] = function(val)
+		SelectOption(val, true)
+	end
+
+	selBtn.MouseButton1Click:Connect(function()
+		currentIdx = currentIdx + 1
+		if currentIdx > #optionsList then
+			currentIdx = 1
+		end
+		SelectOption(optionsList[currentIdx], true)
+	end)
+
+	return selBtn
+end
+
+local function AddLabel(container, text)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 18)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 12
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Parent = container
+	return lbl
+end
+
+-- ============================================================================
+-- [Part 7: Smooth UI Scale + Text Size Loop]
+-- ============================================================================
+RunService.RenderStepped:Connect(function(dt)
+	local alpha = math.clamp(dt * 18, 0, 1)
+
+	if math.abs(UIScale.Scale - targetUIScale) > 0.0005 then
+		UIScale.Scale = UIScale.Scale + (targetUIScale - UIScale.Scale) * alpha
+	else
+		UIScale.Scale = targetUIScale
+	end
+
+	if math.abs(currentFeatureTextSize - targetFeatureTextSize) > 0.05 then
+		currentFeatureTextSize = currentFeatureTextSize + (targetFeatureTextSize - currentFeatureTextSize) * alpha
+		local intSize = math.clamp(math.floor(currentFeatureTextSize + 0.5), 1, 100)
+		for _, lbl in ipairs(ManagedFeatureLabels) do
+			if lbl and lbl.Parent then
+				lbl.TextSize = intSize
+			end
+		end
+	elseif currentFeatureTextSize ~= targetFeatureTextSize then
+		currentFeatureTextSize = targetFeatureTextSize
+		for _, lbl in ipairs(ManagedFeatureLabels) do
+			if lbl and lbl.Parent then
+				lbl.TextSize = targetFeatureTextSize
+			end
+		end
+	end
+end)
+
+-- ============================================================================
+-- [Part 8: Home Tab + Settings Tab]
+-- ============================================================================
+AddCategoryLabel("MAIN")
+local HomeTab = CreateTab("Home", "🏠")
+
+AddCategoryLabel("OTHER")
+local SettingsTab = CreateTab("Settings", "⚙️")
+
+local AnnounceCard = CreateCard(HomeTab.Left, "Announcements", "🔔", true)
+AddLabel(AnnounceCard, HubSettings.Version .. " (" .. HubSettings.AnnouncementDate .. ")")
+for _, logLine in ipairs(HubSettings.AnnouncementLogs) do
+	AddLabel(AnnounceCard, logLine)
+end
+
+local StatusCard = CreateCard(HomeTab.Right, "Status", "🕒", true)
+local StatusGrid = Instance.new("Frame")
+StatusGrid.Size = UDim2.new(1, 0, 0, 130)
+StatusGrid.BackgroundTransparency = 1
+StatusGrid.Parent = StatusCard
+
+local GridLayout = Instance.new("UIGridLayout")
+GridLayout.CellSize = UDim2.new(0.315, 0, 0, 58)
+GridLayout.CellPadding = UDim2.new(0.025, 0, 0, 8)
+GridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+GridLayout.Parent = StatusGrid
+
+local function CreateStatTile(titleSub, initialVal)
+	local tile = Instance.new("Frame")
+	tile.BackgroundColor3 = Theme.ElementBg
+	tile.BorderSizePixel = 0
+	tile.Parent = StatusGrid
+	Instance.new("UICorner", tile).CornerRadius = UDim.new(0, 8)
+	AddGreenBorder(tile, 1)
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.Size = UDim2.new(1, -12, 0, 22)
+	valLbl.Position = UDim2.new(0, 8, 0, 8)
+	valLbl.BackgroundTransparency = 1
+	valLbl.Text = initialVal
+	valLbl.Font = Enum.Font.GothamBold
+	valLbl.TextSize = 13
+	valLbl.TextXAlignment = Enum.TextXAlignment.Left
+	valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	valLbl.Parent = tile
+
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Size = UDim2.new(1, -12, 0, 16)
+	subLbl.Position = UDim2.new(0, 8, 0, 32)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Text = titleSub
+	subLbl.Font = Enum.Font.Gotham
+	subLbl.TextSize = 11
+	subLbl.TextXAlignment = Enum.TextXAlignment.Left
+	subLbl.Parent = tile
+
+	return valLbl
+end
+
+local statSessionLbl  = CreateStatTile("session", "0m 0s")
+local statFeaturesLbl = CreateStatTile("features on", "0")
+local statFpsLbl      = CreateStatTile("fps", "60")
+local statPingLbl     = CreateStatTile("ping", "0 ms")
+local statPlayersLbl  = CreateStatTile("players", "1/1")
+local statKeyTimeLbl  = CreateStatTile("key time", HubSettings.KeyTimeText)
+
+local startTime = os.clock()
+local currentFps = 60
+RunService.RenderStepped:Connect(function(dt)
+	if dt > 0 then
+		currentFps = math.floor(1 / dt + 0.5)
+	end
+end)
+
+task.spawn(function()
+	while ScreenGui and ScreenGui.Parent do
+		local elapsed = math.floor(os.clock() - startTime)
+		statSessionLbl.Text = string.format("%dm %ds", math.floor(elapsed / 60), elapsed % 60)
+
+		local activeCount = 0
+		for _, isOn in pairs(HubState.Toggles) do
+			if isOn == true then
+				activeCount = activeCount + 1
+			end
+		end
+		statFeaturesLbl.Text = tostring(activeCount)
+		statFpsLbl.Text = tostring(currentFps)
+
+		local pingVal = 0
+		pcall(function()
+			pingVal = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+		end)
+		statPingLbl.Text = tostring(pingVal) .. " ms"
+		statPlayersLbl.Text = tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers)
+		task.wait(1)
+	end
+end)
+
+local UISettingsCard = CreateCard(SettingsTab.Left, "UI Settings", "⚙️", true)
+AddSmoothSlider(UISettingsCard, "UIScalePct", "UI Scale", 1, 100, math.floor(HubSettings.DefaultScale * 100), "%", function(pct)
+	targetUIScale = math.clamp(pct / 100, 0.01, 1)
+end)
+AddSmoothSlider(UISettingsCard, "FeatureTextSize", "Text Size", 1, 100, HubSettings.DefaultTextSize, " px", function(sz)
+	SetTargetFeatureTextSize(sz)
+end)
+AddToggle(UISettingsCard, "LockUI", "Lock UI Position", false, function(v) end)
+AddToggle(UISettingsCard, "LockToggleBtn", "Lock Toggle Button", false, function(v) end)
+
+local ConfigsCard = CreateCard(SettingsTab.Right, "Configs", "📁", true)
+local configNameInput = Instance.new("TextBox")
+configNameInput.Size = UDim2.new(1, 0, 0, 32)
+configNameInput.BackgroundColor3 = Theme.ElementBg
+configNameInput.PlaceholderText = "config name"
+configNameInput.Text = ""
+configNameInput.Font = Enum.Font.Gotham
+configNameInput.TextSize = 13
+configNameInput.TextXAlignment = Enum.TextXAlignment.Left
+configNameInput.ClearTextOnFocus = false
+configNameInput.Parent = ConfigsCard
+Instance.new("UICorner", configNameInput).CornerRadius = UDim.new(0, 8)
+local cfgPad = Instance.new("UIPadding", configNameInput)
+cfgPad.PaddingLeft = UDim.new(0, 10)
+AddGreenBorder(configNameInput, 1)
+
+local selectedConfig = "--"
+local dropdownOpen = false
+
+local dropdownBtn = Instance.new("TextButton")
+dropdownBtn.Size = UDim2.new(1, 0, 0, 32)
+dropdownBtn.BackgroundColor3 = Theme.ElementBg
+dropdownBtn.Text = ""
+dropdownBtn.AutoButtonColor = false
+dropdownBtn.Parent = ConfigsCard
+Instance.new("UICorner", dropdownBtn).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(dropdownBtn, 1)
+
+local dropdownText = Instance.new("TextLabel")
+dropdownText.Size = UDim2.new(1, -30, 1, 0)
+dropdownText.Position = UDim2.new(0, 10, 0, 0)
+dropdownText.BackgroundTransparency = 1
+dropdownText.Text = selectedConfig
+dropdownText.Font = Enum.Font.Gotham
+dropdownText.TextSize = 13
+dropdownText.TextXAlignment = Enum.TextXAlignment.Left
+dropdownText.Parent = dropdownBtn
+
+local dropdownArrow = Instance.new("TextLabel")
+dropdownArrow.Size = UDim2.new(0, 24, 1, 0)
+dropdownArrow.Position = UDim2.new(1, -24, 0, 0)
+dropdownArrow.BackgroundTransparency = 1
+dropdownArrow.Text = "⌄"
+dropdownArrow.Font = Enum.Font.GothamBold
+dropdownArrow.TextSize = 14
+dropdownArrow.Parent = dropdownBtn
+
+local dropdownListFrame = Instance.new("Frame")
+dropdownListFrame.Size = UDim2.new(1, 0, 0, 0)
+dropdownListFrame.AutomaticSize = Enum.AutomaticSize.Y
+dropdownListFrame.BackgroundColor3 = Theme.BgDark
+dropdownListFrame.Visible = false
+dropdownListFrame.Parent = ConfigsCard
+Instance.new("UICorner", dropdownListFrame).CornerRadius = UDim.new(0, 8)
+AddGreenBorder(dropdownListFrame, 1)
+Instance.new("UIListLayout", dropdownListFrame).Padding = UDim.new(0, 2)
+
+local statusInfoLbl = AddLabel(ConfigsCard, "loaded: none | autoload: none")
+
+local function UpdateConfigStatusLabel()
+	statusInfoLbl.Text = "loaded: " .. HubState.CurrentConfig .. " | autoload: " .. HubState.AutoloadConfig
+end
+
+local function RefreshConfigList()
+	for _, c in ipairs(dropdownListFrame:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	if not HasFileSystem() then return end
+
+	local files = listfiles(ConfigFolder)
+	local count = 0
+	for _, filepath in ipairs(files) do
+		local filename = filepath:match("([^/\\]+)%.json$")
+		if filename and filename ~= "_autoload" then
+			count = count + 1
+			local itemBtn = Instance.new("TextButton")
+			itemBtn.Size = UDim2.new(1, 0, 0, 26)
+			itemBtn.BackgroundColor3 = Theme.ElementBg
+			itemBtn.BackgroundTransparency = 0.5
+			itemBtn.Text = "  " .. filename
+			itemBtn.Font = Enum.Font.Gotham
+			itemBtn.TextSize = 12
+			itemBtn.TextXAlignment = Enum.TextXAlignment.Left
+			itemBtn.Parent = dropdownListFrame
+
+			itemBtn.MouseButton1Click:Connect(function()
+				selectedConfig = filename
+				dropdownText.Text = filename
+				dropdownOpen = false
+				dropdownListFrame.Visible = false
+			end)
+		end
+	end
+
+	if count == 0 then
+		local emptyBtn = Instance.new("TextButton")
+		emptyBtn.Size = UDim2.new(1, 0, 0, 26)
+		emptyBtn.BackgroundTransparency = 1
+		emptyBtn.Text = "  No saved configs"
+		emptyBtn.Font = Enum.Font.Gotham
+		emptyBtn.TextSize = 12
+		emptyBtn.TextXAlignment = Enum.TextXAlignment.Left
+		emptyBtn.Parent = dropdownListFrame
+	end
+end
+
+dropdownBtn.MouseButton1Click:Connect(function()
+	RefreshConfigList()
+	dropdownOpen = not dropdownOpen
+	dropdownListFrame.Visible = dropdownOpen
+end)
+
+local function GetTargetConfigName()
+	local typed = configNameInput.Text:gsub("[^%w_%-]", "")
+	if typed ~= "" then
+		return typed
+	elseif selectedConfig ~= "--" then
+		return selectedConfig
+	end
+	return nil
+end
+
+local function SaveConfigFile(cfgName)
+	if not HasFileSystem() or not cfgName or cfgName == "" or cfgName == "--" then return end
+	local data = {
+		Toggles = HubState.Toggles,
+		Sliders = HubState.Sliders,
+		Dropdowns = HubState.Dropdowns
+	}
+	writefile(ConfigFolder .. "/" .. cfgName .. ".json", HttpService:JSONEncode(data))
+	selectedConfig = cfgName
+	dropdownText.Text = cfgName
+	HubState.CurrentConfig = cfgName
+	UpdateConfigStatusLabel()
+	RefreshConfigList()
+end
+
+local function LoadConfigFile(cfgName)
+	if not HasFileSystem() or not cfgName or cfgName == "" or cfgName == "--" then return end
+	local path = ConfigFolder .. "/" .. cfgName .. ".json"
+	if isfile(path) then
+		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+		if ok and data then
+			if data.Toggles then
+				for k, v in pairs(data.Toggles) do
+					if HubState.ToggleSetters[k] then HubState.ToggleSetters[k](v) end
+				end
+			end
+			if data.Sliders then
+				for k, v in pairs(data.Sliders) do
+					if HubState.SliderSetters[k] then HubState.SliderSetters[k](v) end
+				end
+			end
+			if data.Dropdowns then
+				for k, v in pairs(data.Dropdowns) do
+					if HubState.DropdownSetters[k] then HubState.DropdownSetters[k](v) end
+				end
+			end
+			HubState.CurrentConfig = cfgName
+			selectedConfig = cfgName
+			dropdownText.Text = cfgName
+			UpdateConfigStatusLabel()
+		end
+	end
+end
+
+local function CreateButtonPair(leftText, leftCb, rightText, rightCb)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 32)
+	row.BackgroundTransparency = 1
+	row.Parent = ConfigsCard
+
+	local b1 = Instance.new("TextButton")
+	b1.Size = UDim2.new(0.485, 0, 1, 0)
+	b1.BackgroundColor3 = Theme.ElementBg
+	b1.Text = leftText
+	b1.Font = Enum.Font.GothamBold
+	b1.TextSize = 11
+	b1.TextTruncate = Enum.TextTruncate.AtEnd
+	b1.Parent = row
+	Instance.new("UICorner", b1).CornerRadius = UDim.new(0, 8)
+	AddGreenBorder(b1, 1)
+	b1.MouseButton1Click:Connect(leftCb)
+
+	local b2 = Instance.new("TextButton")
+	b2.Size = UDim2.new(0.485, 0, 1, 0)
+	b2.Position = UDim2.new(0.515, 0, 0, 0)
+	b2.BackgroundColor3 = Theme.ElementBg
+	b2.Text = rightText
+	b2.Font = Enum.Font.GothamBold
+	b2.TextSize = 11
+	b2.TextTruncate = Enum.TextTruncate.AtEnd
+	b2.Parent = row
+	Instance.new("UICorner", b2).CornerRadius = UDim.new(0, 8)
+	AddGreenBorder(b2, 1)
+	b2.MouseButton1Click:Connect(rightCb)
+end
+
+CreateButtonPair(
+	"Create", function()
+		local typedName = configNameInput.Text:gsub("[^%w_%-]", "")
+		if typedName ~= "" then
+			SaveConfigFile(typedName)
+			configNameInput.Text = ""
+		end
+	end,
+	"Save", function()
+		local targetName = GetTargetConfigName()
+		if targetName then
+			SaveConfigFile(targetName)
+			configNameInput.Text = ""
+		end
+	end
+)
+
+CreateButtonPair(
+	"Load", function()
+		if selectedConfig ~= "--" then
+			LoadConfigFile(selectedConfig)
+		end
+	end,
+	"Delete", function()
+		if HasFileSystem() and selectedConfig ~= "--" then
+			local path = ConfigFolder .. "/" .. selectedConfig .. ".json"
+			if isfile(path) then delfile(path) end
+			if HubState.CurrentConfig == selectedConfig then HubState.CurrentConfig = "none" end
+			if HubState.AutoloadConfig == selectedConfig then
+				if isfile(AutoloadFile) then delfile(AutoloadFile) end
+				HubState.AutoloadConfig = "none"
+			end
+			selectedConfig = "--"
+			dropdownText.Text = "--"
+			UpdateConfigStatusLabel()
+			RefreshConfigList()
+		end
+	end
+)
+
+CreateButtonPair(
+	"Set autoload", function()
+		if HasFileSystem() and selectedConfig ~= "--" then
+			writefile(AutoloadFile, selectedConfig)
+			HubState.AutoloadConfig = selectedConfig
+			UpdateConfigStatusLabel()
+		end
+	end,
+	"Clear autoload", function()
+		if HasFileSystem() and isfile(AutoloadFile) then
+			delfile(AutoloadFile)
+		end
+		HubState.AutoloadConfig = "none"
+		UpdateConfigStatusLabel()
+	end
+)
+
+AddLabel(ConfigsCard, "Autoload mode")
+local autoloadModeBtn = AddButton(ConfigsCard, "Mode: Always (Auto Load on Execute)", function() end)
+autoloadModeBtn.MouseButton1Click:Connect(function()
+	if HubState.AutoloadMode == "Always" then
+		HubState.AutoloadMode = "Disabled"
+		autoloadModeBtn.Text = "Mode: Disabled"
+	else
+		HubState.AutoloadMode = "Always"
+		autoloadModeBtn.Text = "Mode: Always (Auto Load on Execute)"
+	end
+end)
+
+for _, desc in ipairs(ScreenGui:GetDescendants()) do
+	StyleWhiteTextBlackOutline(desc)
+end
+SetTargetFeatureTextSize(HubSettings.DefaultTextSize)
+
+RefreshConfigList()
+if HasFileSystem() and isfile(AutoloadFile) then
+	local autoName = readfile(AutoloadFile)
+	if autoName and autoName ~= "" and isfile(ConfigFolder .. "/" .. autoName .. ".json") then
+		HubState.AutoloadConfig = autoName
+		UpdateConfigStatusLabel()
+		LoadConfigFile(autoName)
+	end
+end
+
+-- ============================================================================
+-- [Part 9: Global UI API]
+-- ============================================================================
+_G.FARTEZ_UI_API = {
+	ScreenGui = ScreenGui,
+	MainFrame = MainFrame,
+	Theme = Theme,
+	State = HubState,
+	AddCategoryLabel = AddCategoryLabel,
+	CreateTab = CreateTab,
+	CreateCard = CreateCard,
+	AddToggle = AddToggle,
+	AddSmoothSlider = AddSmoothSlider,
+	AddButton = AddButton,
+	AddOptionSelector = AddOptionSelector,
+	AddLabel = AddLabel,
+	SelectTab = function(tabName)
+		if TabButtons[tabName] then
+			TabButtons[tabName].Btn:Activate()
+		end
+	end
+}
+
+TabButtons["Home"].Indicator.Visible = true
+TabButtons["Home"].Btn.BackgroundTransparency = 0.4
+Pages["Home"].Page.Visible = true
+PageTitle.Text = "Home"
+
+-- ============================================================================
+-- [Part 10: AUTO MODULE — Throw A Balut (from real Dump)]
+-- ============================================================================
+-- Remotes from Dump:
+--   RS.TAB_Throw.Remotes.RequestThrow  → FireServer(power, eggId, isSuper)
+--   RS.TAB_Throw.Remotes.ThrowDone     → FireServer()  (notify done)
+--   RS.TAB_Throw.Remotes.SetThrowZone  → server→client
+--   RS.TAB_Training.Tap                → FireServer(tapId)  (x2 strength)
+--   RS.TAB_Training.Stop               → FireServer()  (stop training)
+-- LocalPlayer Attributes:
+--   TAB_Swinging   = currently swinging basket
+--   TAB_FastSwing  = currently at x2
+--   TAB_Throwing   = currently throwing
+--   TAB_Aiming     = currently aiming
+--   TAB_EggEquipped = equipped egg name
+-- Throw Spot (from Config):
+--   SpotZ = 3.5, SpotMaxX = 26, Strip.floorY = 12.04
+-- ============================================================================
+
+local VirtualUser = game:GetService("VirtualUser")
+local RS          = game:GetService("ReplicatedStorage")
+local LP          = Players.LocalPlayer
+
+-- ── Remotes from Dump ───────────────────────────────────────────────────────
+local TAB_Throw    = RS:WaitForChild("TAB_Throw", 10)
+local TAB_Training = RS:WaitForChild("TAB_Training", 10)
+
+local RemoteThrow, RemoteThrowDone, RemoteTap, RemoteStop
+
+if TAB_Throw then
+	local Remotes = TAB_Throw:WaitForChild("Remotes", 5)
+	if Remotes then
+		RemoteThrow     = Remotes:WaitForChild("RequestThrow", 5)
+		RemoteThrowDone = Remotes:WaitForChild("ThrowDone", 5)
+	end
+end
+if TAB_Training then
+	RemoteTap  = TAB_Training:WaitForChild("Tap", 5)
+	RemoteStop = TAB_Training:WaitForChild("Stop", 5)
+end
+
+-- ── Throw Config from Dump ──────────────────────────────────────────────────
+-- Strip.floorY=12.04, SpotZ=3.5, SpotMaxX=26, PowerMax=20
+local FLOOR_Y  = 12.04
+local SPOT_Z   = 3.5
+local POWER_MAX = 20
+
+-- ── Character refs ─────────────────────────────────────────────────────────
+local function getChar()
+	return LP.Character
+end
+local function getRoot()
+	local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHum()
+	local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+-- ============================================================================
+-- [A] ANTI-AFK  (VirtualUser every 55s)
+-- ============================================================================
+local afkThread = nil
+local function startAntiAfk()
+	if afkThread then task.cancel(afkThread) end
+	afkThread = task.spawn(function()
+		while HubState.Toggles["AntiAFK"] do
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new())
+			task.wait(55)
+		end
+	end)
+end
+local function stopAntiAfk()
+	if afkThread then task.cancel(afkThread); afkThread = nil end
+end
+
+-- ============================================================================
+-- [B] AUTO THROW
+-- Flow from Dump:
+--   1. Teleport to Throw Spot (SpotZ=3.5, floorY=12.04)
+--   2. Set TAB_Throwing=true, TAB_Aiming=true (mimics enterAim)
+--   3. FireServer RequestThrow(power, eggId, false)
+--   4. Wait for animation then FireServer ThrowDone
+-- ============================================================================
+local throwThread = nil
+local THROW_DELAY = 2  -- seconds to wait after each throw
+
+local function getEquippedEgg()
+	local egg = LP:GetAttribute("TAB_EggEquipped")
+	if typeof(egg) == "string" and egg ~= "" then return egg end
+	-- StarterEgg fallback from Config
+	local cfg = TAB_Throw and TAB_Throw:FindFirstChild("Config")
+	if cfg then
+		local ok, v = pcall(require, cfg)
+		if ok and v then return v.StarterEgg or "EggBalut" end
+	end
+	return "EggBalut"
+end
+
+local function doThrow()
+	local root = getRoot()
+	if not root then return end
+
+	-- 1. Teleport to Throw Spot (X=0, floorY+hipHeight, SpotZ)
+	local hum = getHum()
+	local hipH = hum and hum.HipHeight or 2.1
+	local partH = root.Size.Y / 2
+	local throwY = FLOOR_Y + hipH + partH
+	root.CFrame = CFrame.lookAt(
+		Vector3.new(0, throwY, SPOT_Z),
+		Vector3.new(0, throwY, SPOT_Z - 10)
+	)
+	task.wait(0.15)
+
+	-- 2. Set attributes to mimic enterAim
+	LP:SetAttribute("TAB_Throwing", true)
+	LP:SetAttribute("TAB_Aiming", true)
+	task.wait(0.05)
+
+	-- 3. Fire RequestThrow(power, eggId, isSuper)
+	local eggId = getEquippedEgg()
+	if RemoteThrow then
+		RemoteThrow:FireServer(POWER_MAX, eggId, false)
+	end
+
+	-- 4. Wait for animation then confirm ThrowDone
+	task.wait(THROW_DELAY)
+	if RemoteThrowDone then
+		RemoteThrowDone:FireServer()
+	end
+	LP:SetAttribute("TAB_Throwing", false)
+	LP:SetAttribute("TAB_Aiming", false)
+end
+
+local function startAutoThrow()
+	if throwThread then task.cancel(throwThread) end
+	throwThread = task.spawn(function()
+		while HubState.Toggles["AutoThrow"] do
+			local ok, err = pcall(doThrow)
+			if not ok then warn("[AutoThrow] "..tostring(err)) end
+			task.wait(0.5)
+		end
+	end)
+end
+local function stopAutoThrow()
+	if throwThread then task.cancel(throwThread); throwThread = nil end
+	-- reset player attributes
+	LP:SetAttribute("TAB_Throwing", false)
+	LP:SetAttribute("TAB_Aiming", false)
+	-- tell server player is going home
+	pcall(function()
+		game:GetService("ReplicatedStorage").TAB_GoHome:FireServer()
+	end)
+end
+
+-- ============================================================================
+-- [C] AUTO 2x STRENGTH (Tap)
+-- Flow from Dump:
+--   Server fires TapShow "show" → HUD shows Tap2x button
+--   On press: Tap2x.Activated → v_u_847:FireServer(tapId)
+--   tapId = v_u_900 (number sent from server)
+--   We teleport to Training Station, then listen for TapShow event
+-- ============================================================================
+local tapConn      = nil
+local tap2xConn    = nil
+local strengthThread = nil
+
+-- Find the player's Training Station basket from workspace
+-- Real path: workspace.TAB_TrainingStations.Station_PlotX.DisplayBasket
+local function getTrainingCFrame()
+	local stations = workspace:FindFirstChild("TAB_TrainingStations")
+	if not stations then
+		warn("[Auto2xStrength] workspace.TAB_TrainingStations not found")
+		return nil
+	end
+
+	-- Find the plot that belongs to our player
+	-- Each Station_PlotX has an attribute or StringValue "Owner" = player name/userId
+	for _, plot in ipairs(stations:GetChildren()) do
+		if plot.Name:match("^Station_Plot") then
+			local owner = plot:GetAttribute("Owner")
+				or (plot:FindFirstChild("Owner") and plot.Owner.Value)
+			if tostring(owner) == LP.Name or tostring(owner) == tostring(LP.UserId) then
+				local basket = plot:FindFirstChild("DisplayBasket", true)
+				if basket and basket:IsA("BasePart") then
+					return basket.CFrame * CFrame.new(0, 4, 2)
+				end
+				-- Fallback: use the plot model's primary part
+				local pp = plot:IsA("BasePart") and plot
+					or (plot.PrimaryPart)
+					or plot:FindFirstChildWhichIsA("BasePart")
+				if pp then
+					return pp.CFrame * CFrame.new(0, 4, 2)
+				end
+			end
+		end
+	end
+
+	-- Fallback: try Plot3 specifically (from Dump example: Station_Plot3)
+	local plot3 = stations:FindFirstChild("Station_Plot3")
+	if plot3 then
+		local basket = plot3:FindFirstChild("DisplayBasket", true)
+		if basket and basket:IsA("BasePart") then
+			return basket.CFrame * CFrame.new(0, 4, 2)
+		end
+	end
+
+	warn("[Auto2xStrength] Player plot not found in TAB_TrainingStations")
+	return nil
+end
+
+-- Walk character to target position (TP Walk — no hard CFrame teleport)
+local function tpWalkTo(targetPos)
+	local hum = getHum()
+	if not hum then return false end
+	hum:MoveTo(targetPos)
+	local arrived = false
+	local conn
+	conn = hum.MoveToFinished:Connect(function()
+		arrived = true
+		conn:Disconnect()
+		conn = nil
+	end)
+	local elapsed = 0
+	while not arrived and elapsed < 8 do
+		task.wait(0.1)
+		elapsed = elapsed + 0.1
+	end
+	if conn then conn:Disconnect() end
+	return arrived
+end
+
+-- Walk character to player's Training Station basket (once)
+local function teleportToTraining()
+	local cf = getTrainingCFrame()
+	if cf then
+		tpWalkTo(cf.Position)
+		return true
+	end
+	return false
+end
+
+local function startAuto2xStrength()
+	if tapConn then tapConn:Disconnect(); tapConn = nil end
+	if tap2xConn then tap2xConn:Disconnect(); tap2xConn = nil end
+	if strengthThread then task.cancel(strengthThread); strengthThread = nil end
+
+	if not TAB_Training then
+		warn("[Auto2xStrength] TAB_Training remote not found")
+		return
+	end
+	local TapShow = TAB_Training:FindFirstChild("TapShow")
+	if not TapShow then
+		warn("[Auto2xStrength] TapShow event not found in TAB_Training")
+		return
+	end
+
+	strengthThread = task.spawn(function()
+		-- Teleport to Training Station first
+		teleportToTraining()
+
+		-- Listen for TapShow event from server
+		-- server sends ("show", tapId, ...)
+		tapConn = TapShow.OnClientEvent:Connect(function(action, tapId)
+			if not HubState.Toggles["Auto2xStrength"] then return end
+			if action == "show" and typeof(tapId) == "number" then
+				-- Auto tap after 0.05s delay
+				task.delay(0.05, function()
+					if HubState.Toggles["Auto2xStrength"] and RemoteTap then
+						RemoteTap:FireServer(tapId)
+					end
+				end)
+			elseif action == "hide" or action == "stop" then
+				if HubState.Toggles["Auto2xStrength"] then
+					task.wait(1)
+					teleportToTraining()
+				end
+			end
+		end)
+
+		-- Re-teleport every 30s to stay near the bench
+		while HubState.Toggles["Auto2xStrength"] do
+			task.wait(30)
+			if HubState.Toggles["Auto2xStrength"] then
+				teleportToTraining()
+			end
+		end
+	end)
+end
+
+local function stopAuto2xStrength()
+	if tapConn then tapConn:Disconnect(); tapConn = nil end
+	if tap2xConn then tap2xConn:Disconnect(); tap2xConn = nil end
+	if strengthThread then task.cancel(strengthThread); strengthThread = nil end
+	-- Fire Stop remote to tell server we left training
+	pcall(function()
+		game:GetService("ReplicatedStorage").TAB_Training.Stop:FireServer()
+	end)
+	-- Walk back to spawn/home after stopping
+	pcall(function()
+		local hum = getHum()
+		if hum then
+			-- walk toward world origin / home area; server will redirect via TAB_GoHome if needed
+			local spawnPart = workspace:FindFirstChild("SpawnLocation")
+			local homePos = spawnPart and spawnPart.Position or Vector3.new(0, 5, 0)
+			tpWalkTo(homePos)
+		end
+	end)
+end
+
+
+-- ============================================================================
+-- [D] AUTO EQUIP BEST PET
+-- From Dump: LP:GetAttribute("TAB_EggEquipped") = eggId
+-- Pets stored in RS.TAB_Pets (pet models folder)
+-- ============================================================================
+local RARITY_ORDER = {
+	Cosmic=10, Celestial=9, Divine=8, Secret=7,
+	Mythic=6, Legendary=5, Epic=4,
+	Rare=3, Uncommon=2, Common=1
+}
+local equipThread = nil
+
+local function getRarityScore(name)
+	for r, s in pairs(RARITY_ORDER) do
+		if name:find(r) then return s end
+	end
+	return 0
+end
+
+local function equipBestPet()
+	-- Real remote from Dump: RS.TAB_PetsNet.EquipBest:FireServer()
+	pcall(function()
+		game:GetService("ReplicatedStorage").TAB_PetsNet.EquipBest:FireServer()
+	end)
+end
+
+local function startAutoEquip()
+	if equipThread then task.cancel(equipThread) end
+	equipThread = task.spawn(function()
+		while HubState.Toggles["AutoEquipBest"] do
+			pcall(equipBestPet)
+			task.wait(5)
+		end
+	end)
+end
+local function stopAutoEquip()
+	if equipThread then task.cancel(equipThread); equipThread = nil end
+end
+
+-- ============================================================================
+-- [E] AUTO SELL (when bag is full)
+-- From Dump: find RemoteEvent Sell in RS
+-- ============================================================================
+local sellThread = nil
+
+local function isBagFull()
+	-- Check from player attributes
+	local cap   = LP:GetAttribute("TAB_PetCap") or LP:GetAttribute("BagSize") or 20
+	local count = LP:GetAttribute("TAB_PetCount") or LP:GetAttribute("PetCount") or 0
+	if tonumber(count) and tonumber(cap) and tonumber(count) >= tonumber(cap) then
+		return true
+	end
+	-- Check from TAB_PetsJson array length
+	local petsJson = LP:GetAttribute("TAB_PetsJson")
+	if typeof(petsJson) == "string" and petsJson ~= "" then
+		local ok, pets = pcall(game:GetService("HttpService").JSONDecode,
+			game:GetService("HttpService"), petsJson)
+		if ok and type(pets) == "table" and #pets >= cap then
+			return true
+		end
+	end
+	return false
+end
+
+local function doSell()
+	-- From Dump (TAB_SellClient line 28537): Sell:FireServer(array_of_u_values)
+	-- The server expects a table of pet unique IDs (.u field from TAB_PetsJson)
+	-- Sell button (non-locked): collects .u where not v_u_106[pet.u] (not locked)
+	-- SellAll button: collects .u for all pets where not pet.l (not locked)
+	local petsJson = LP:GetAttribute("TAB_PetsJson")
+	if type(petsJson) ~= "string" or petsJson == "" then return end
+	local ok, pets = pcall(game:GetService("HttpService").JSONDecode,
+		game:GetService("HttpService"), petsJson)
+	if not ok or type(pets) ~= "table" or #pets == 0 then return end
+
+	-- Collect unique IDs of unlocked pets to sell
+	-- pet.l == true means the pet is locked by the player → skip it
+	local ids = {}
+	for _, pet in ipairs(pets) do
+		if pet.u and not pet.l then
+			table.insert(ids, pet.u)
+		end
+	end
+	if #ids == 0 then return end
+
+	-- Fire with the array directly (server unpacks on its side)
+	pcall(function()
+		game:GetService("ReplicatedStorage").TAB_PetsNet.Sell:FireServer(ids)
+	end)
+end
+
+local function startAutoSell()
+	if sellThread then task.cancel(sellThread) end
+	sellThread = task.spawn(function()
+		while HubState.Toggles["AutoSell"] do
+			if isBagFull() then
+				pcall(doSell)
+				task.wait(2)
+			end
+			task.wait(1)
+		end
+	end)
+end
+local function stopAutoSell()
+	if sellThread then task.cancel(sellThread); sellThread = nil end
+end
+
+-- ============================================================================
+-- [UI] Build "Auto" Tab in FARTEZ HUB
+-- ============================================================================
+AddCategoryLabel("THROW A BALUT")
+local AutoTab = CreateTab("Auto", "⚡")
+local LC = AutoTab.Left
+local RC = AutoTab.Right
+
+-- LEFT: Anti-AFK
+local AfkCard = CreateCard(LC, "Anti-AFK", "🛡️", true)
+AddToggle(AfkCard, "AntiAFK", "🛡️ Anti-AFK", false, function(v)
+	if v then startAntiAfk() else stopAntiAfk() end
+end)
+AddLabel(AfkCard, "Clicks every 55s — prevents kick")
+
+-- LEFT: Auto Throw
+local ThrowCard = CreateCard(LC, "Auto Throw", "🥚", true)
+AddToggle(ThrowCard, "AutoThrow", "🥚 Auto Throw", false, function(v)
+	if v then startAutoThrow() else stopAutoThrow() end
+end)
+AddLabel(ThrowCard, "Teleport to SpotZ=3.5 → RequestThrow")
+AddLabel(ThrowCard, "Power: MAX (20) | Egg: currently equipped")
+
+-- LEFT: Throw Delay Slider
+local SetCard = CreateCard(LC, "Throw Settings", "⚙️", true)
+AddSmoothSlider(SetCard, "ThrowDelay", "⏱ Throw Delay", 1, 10, 2, " s", function(v)
+	THROW_DELAY = v
+end)
+
+-- RIGHT: Auto 2x Strength
+local StrCard = CreateCard(RC, "Auto 2x Strength", "💪", true)
+AddToggle(StrCard, "Auto2xStrength", "💪 Auto 2x Strength", false, function(v)
+	if v then startAuto2xStrength() else stopAuto2xStrength() end
+end)
+AddLabel(StrCard, "Listen for TapShow → auto FireServer Tap")
+AddLabel(StrCard, "Teleports to TAB_TrainingStations → DisplayBasket")
+
+-- RIGHT: Auto Equip Best Pet
+local EquipCard = CreateCard(RC, "Auto Equip Best", "🐾", true)
+AddToggle(EquipCard, "AutoEquipBest", "🐾 Auto Equip Best Pet", false, function(v)
+	if v then startAutoEquip() else stopAutoEquip() end
+end)
+AddLabel(EquipCard, "RS.TAB_PetsNet.EquipBest:FireServer()")
+
+-- RIGHT: Auto Sell
+local SellCard = CreateCard(RC, "Auto Sell", "💰", true)
+AddToggle(SellCard, "AutoSell", "💰 Auto Sell When Full", false, function(v)
+	if v then startAutoSell() else stopAutoSell() end
+end)
+AddLabel(SellCard, "RS.TAB_PetsNet.Sell:FireServer({u,...}) — reads TAB_PetsJson")
+
+print("[FARTEZ] ✅ Throw A Balut Auto Module — built from real Dump")
+print("  RequestThrow | TapShow | AntiAFK | AutoSell | AutoEquip")
